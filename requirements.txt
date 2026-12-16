@@ -1,2 +1,4 @@
 requests>=2.31
 pytest>=8.0
+beautifulsoup4>=4.12
+pandas>=2.0

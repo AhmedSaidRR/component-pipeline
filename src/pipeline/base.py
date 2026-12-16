@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import time
 from abc import ABC, abstractmethod
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, Optional, TypeVar
 
 In = TypeVar("In")
 Out = TypeVar("Out")
@@ -45,6 +45,10 @@ class BaseStage(ABC, Generic[In, Out]):
             raise StageError("stage '%s' failed: %s" % (self.name, exc)) from exc
         self.log.info("done in %.2fs", time.perf_counter() - started)
         return result
+
+    def summary(self) -> Optional[str]:
+        """One line for the end-of-run report. Stages may override it."""
+        return None
 
 
 class BaseSource(BaseStage[None, list]):

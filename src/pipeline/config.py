@@ -1,10 +1,11 @@
-"""Settings and the stage list.
+"""Settings and the pipeline definition.
 
 Two things live here:
 
 1. settings, read from the environment or from a .env file next to the project;
-2. the pipeline definition, read from config/pipeline.json. That file lists the
-   stages in order, so adding a stage later is an edit to the JSON, not to the code.
+2. the pipeline, read from config/pipeline.json. That file lists the sources and
+   the stages in order, so adding or removing a step is an edit to the JSON,
+   not to the code.
 """
 from __future__ import annotations
 
@@ -50,25 +51,35 @@ def load_dotenv(path: Optional[Path] = None) -> dict:
 @dataclass(frozen=True)
 class Settings:
     api_url: str
+    scrape_url: str
     api_timeout: float
     api_retries: int
     raw_dir: Path
+    processed_dir: Path
+
+
+def _absolute(path_text: str) -> Path:
+    path = Path(path_text)
+    return path if path.is_absolute() else (ROOT / path).resolve()
 
 
 def load_settings() -> Settings:
     """Read settings and publish them as environment variables for ${...} in the config."""
     load_dotenv()
     api_url = os.getenv("API_URL", "http://127.0.0.1:8000/components")
+    scrape_url = os.getenv("SCRAPE_URL", "http://127.0.0.1:8000/components.html")
     timeout = os.getenv("API_TIMEOUT_SECONDS", "10")
     retries = os.getenv("API_RETRIES", "3")
-    raw_dir = Path(os.getenv("RAW_DIR", "data/raw"))
-    if not raw_dir.is_absolute():
-        raw_dir = (ROOT / raw_dir).resolve()
+    raw_dir = _absolute(os.getenv("RAW_DIR", "data/raw"))
+    processed_dir = _absolute(os.getenv("PROCESSED_DIR", "data/processed"))
     os.environ.setdefault("API_URL", api_url)
+    os.environ.setdefault("SCRAPE_URL", scrape_url)
     os.environ.setdefault("API_TIMEOUT_SECONDS", timeout)
     os.environ.setdefault("API_RETRIES", retries)
-    os.environ["RAW_DIR"] = str(raw_dir)  # always absolute, so it works from any folder
-    return Settings(api_url, float(timeout), int(retries), raw_dir)
+    # always absolute, so the config works from any working directory
+    os.environ["RAW_DIR"] = str(raw_dir)
+    os.environ["PROCESSED_DIR"] = str(processed_dir)
+    return Settings(api_url, scrape_url, float(timeout), int(retries), raw_dir, processed_dir)
 
 
 def _substitute(value: Any, env: dict) -> Any:
@@ -77,7 +88,7 @@ def _substitute(value: Any, env: dict) -> Any:
         def replace(match: "re.Match[str]") -> str:
             key = match.group(1)
             if key not in env:
-                raise ConfigError("config/pipeline.json uses ${%s} but that variable is not set" % key)
+                raise ConfigError("the pipeline config uses ${%s} but that variable is not set" % key)
             return str(env[key])
         return PLACEHOLDER.sub(replace, value)
     if isinstance(value, dict):
@@ -87,8 +98,8 @@ def _substitute(value: Any, env: dict) -> Any:
     return value
 
 
-def load_pipeline_config(path: Optional[Path] = None, env: Optional[dict] = None) -> list:
-    """Read config/pipeline.json and return the list of stage specs."""
+def load_pipeline_config(path: Optional[Path] = None, env: Optional[dict] = None) -> dict:
+    """Read the pipeline file and return {"pipeline", "sources": [...], "stages": [...]}."""
     path = Path(path) if path is not None else CONFIG_PATH
     if not path.is_file():
         raise ConfigError("missing config file: %s" % path)
@@ -96,10 +107,20 @@ def load_pipeline_config(path: Optional[Path] = None, env: Optional[dict] = None
         raw = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise ConfigError("%s is not valid JSON: %s" % (path, exc)) from exc
-    specs = raw.get("stages") if isinstance(raw, dict) else None
-    if not isinstance(specs, list) or not specs:
-        raise ConfigError("%s must contain a non-empty 'stages' list" % path)
-    return _substitute(specs, dict(os.environ if env is None else env))
+    if not isinstance(raw, dict):
+        raise ConfigError("%s must contain a JSON object" % path)
+    sources = raw.get("sources") or []
+    stages = raw.get("stages") or []
+    if not isinstance(sources, list) or not isinstance(stages, list):
+        raise ConfigError("%s: 'sources' and 'stages' must be lists" % path)
+    if not sources and not stages:
+        raise ConfigError("%s must contain at least one source or stage" % path)
+    resolved = dict(os.environ if env is None else env)
+    return {
+        "pipeline": raw.get("pipeline", path.stem),
+        "sources": _substitute(sources, resolved),
+        "stages": _substitute(stages, resolved),
+    }
 
 
 def import_class(dotted: str) -> type:
@@ -122,7 +143,7 @@ def build_stages(specs: list) -> list:
     stages = []
     for spec in specs:
         if not isinstance(spec, dict) or "class" not in spec:
-            raise ConfigError("every stage needs a 'class' field, got %r" % (spec,))
+            raise ConfigError("every source and stage needs a 'class' field, got %r" % (spec,))
         cls = import_class(spec["class"])
         if not (isinstance(cls, type) and issubclass(cls, BaseStage)):
             raise ConfigError("%s is not a BaseStage subclass" % spec["class"])

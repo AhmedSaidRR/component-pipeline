@@ -1,4 +1,4 @@
-"""Tests for the first source. A fake session keeps them offline."""
+"""Tests for the API source. A fake session keeps them offline."""
 import pytest
 import requests
 
@@ -12,6 +12,7 @@ GOOD = {
     "lifecycle": "Active",
     "price_usd": 1.5,
 }
+TAGGED = dict(GOOD, _source="api")
 
 
 class FakeResponse:
@@ -58,16 +59,16 @@ def test_validate_record():
     assert not validate_record("not a dict")
 
 
-def test_source_keeps_only_valid_records():
+def test_source_keeps_only_valid_records_and_tags_the_source():
     session = FakeSession({"items": [GOOD, {"bad": 1}, "nope"]})
     source = ApiSource("http://test", session=session)
-    assert source.execute(None) == [GOOD]
+    assert source.execute(None) == [TAGGED]
     assert session.calls == 1
 
 
 def test_source_accepts_a_plain_list():
     source = ApiSource("http://test", session=FakeSession([GOOD]))
-    assert source.run() == [GOOD]
+    assert source.run() == [TAGGED]
 
 
 def test_source_rejects_a_bad_shape():
@@ -80,7 +81,7 @@ def test_source_retries_then_succeeds():
     waited = []
     session = FlakySession({"items": [GOOD]}, failures=2)
     source = ApiSource("http://test", retries=3, session=session, sleep=waited.append)
-    assert source.execute(None) == [GOOD]
+    assert source.execute(None) == [TAGGED]
     assert session.calls == 3
     assert waited == [1, 2]  # 1s then 2s of backoff
 
@@ -91,3 +92,9 @@ def test_source_gives_up_after_all_retries():
     with pytest.raises(StageError, match="mock_api"):
         source.execute(None)
     assert session.calls == 2
+
+
+def test_summary_counts_what_was_read():
+    source = ApiSource("http://test", session=FakeSession({"items": [GOOD, GOOD]}))
+    source.execute(None)
+    assert "2 records" in source.summary()

@@ -35,6 +35,7 @@ class ApiSource(BaseSource):
         # session and sleep are injected so tests can run offline and fast.
         self.session = session or requests.Session()
         self.sleep = sleep
+        self.records_read = 0
 
     def _get_json(self) -> Any:
         """GET the URL with a timeout and simple retry (wait 1s, then 2s, then 4s)."""
@@ -61,9 +62,13 @@ class ApiSource(BaseSource):
         items = payload.get("items") if isinstance(payload, dict) else payload
         if not isinstance(items, list):
             raise ValueError("unexpected API shape: expected a list or {'items': [...]}")
-        good = [record for record in items if validate_record(record)]
+        good = [dict(record, _source="api") for record in items if validate_record(record)]
         skipped = len(items) - len(good)
         if skipped:
             self.log.warning("skipped %d records missing required fields", skipped)
+        self.records_read = len(good)
         self.log.info("fetched %d valid records", len(good))
         return good
+
+    def summary(self):
+        return "fetched %d records from %s" % (self.records_read, self.url)

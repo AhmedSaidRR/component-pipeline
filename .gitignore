@@ -1,3 +1,5 @@
+# personal study notes: kept on disk, never published
+docs/
 .venv/
 venv/
 __pycache__/
@@ -5,6 +7,6 @@ __pycache__/
 .pytest_cache/
 .env
 data/raw/*.jsonl
+data/processed/*.jsonl
+data/processed/quality_report.json
 *.log
-
-docs/

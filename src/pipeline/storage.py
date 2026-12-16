@@ -4,21 +4,29 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Optional
 
 from .base import BaseStage
 
 
 class JsonlWriter(BaseStage):
-    """Take a list of dicts and save it as one .jsonl file. Returns the path."""
+    """Save a list of dicts as one .jsonl file.
+
+    Returns the path by default. With `passthrough=True` it saves the file and
+    returns the records unchanged, so a later stage can keep working on them.
+    """
 
     name = "jsonl_writer"
 
-    def __init__(self, directory: str, prefix: str = "records") -> None:
+    def __init__(self, directory: str, prefix: str = "records", passthrough: bool = False) -> None:
         super().__init__()
         self.directory = Path(directory)
         self.prefix = prefix
+        self.passthrough = bool(passthrough)
+        self.last_path: Optional[Path] = None
+        self.last_count = 0
 
-    def run(self, records: list) -> Path:
+    def run(self, records: list):
         if not isinstance(records, list):
             raise ValueError("JsonlWriter expects a list of records, got %r" % type(records).__name__)
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -27,5 +35,12 @@ class JsonlWriter(BaseStage):
         with path.open("w", encoding="utf-8") as handle:
             for record in records:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+        self.last_path = path
+        self.last_count = len(records)
         self.log.info("wrote %d records to %s", len(records), path)
-        return path
+        return records if self.passthrough else path
+
+    def summary(self):
+        if self.last_path is None:
+            return None
+        return "%d records -> %s" % (self.last_count, self.last_path)

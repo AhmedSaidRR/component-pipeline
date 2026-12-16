@@ -1,4 +1,4 @@
-"""Tests for the config file, the stage builder and the runner."""
+"""Tests for the pipeline config, the stage builder and the runner."""
 import json
 import os
 
@@ -11,7 +11,7 @@ from pipeline.config import (
     load_dotenv,
     load_pipeline_config,
 )
-from pipeline.runner import run_stages
+from pipeline.runner import run_pipeline, run_stages
 
 
 def write_config(tmp_path, payload):
@@ -26,8 +26,9 @@ def test_env_placeholders_are_replaced(tmp_path):
         {"stages": [{"class": "pipeline.storage:JsonlWriter",
                      "params": {"directory": "${RAW_DIR}", "prefix": "x"}}]},
     )
-    specs = load_pipeline_config(path, env={"RAW_DIR": "/tmp/out"})
-    assert specs[0]["params"]["directory"] == "/tmp/out"
+    config = load_pipeline_config(path, env={"RAW_DIR": "/tmp/out"})
+    assert config["stages"][0]["params"]["directory"] == "/tmp/out"
+    assert config["sources"] == []
 
 
 def test_missing_env_variable_is_reported(tmp_path):
@@ -39,22 +40,38 @@ def test_missing_env_variable_is_reported(tmp_path):
         load_pipeline_config(path, env={})
 
 
-def test_config_without_stages_is_rejected(tmp_path):
-    path = write_config(tmp_path, {"stages": []})
+def test_empty_config_is_rejected(tmp_path):
+    path = write_config(tmp_path, {"stages": [], "sources": []})
     with pytest.raises(ConfigError):
         load_pipeline_config(path, env={})
 
 
-def test_the_shipped_config_builds_the_two_stages():
-    specs = load_pipeline_config(
-        env={"API_URL": "http://test/components", "API_TIMEOUT_SECONDS": "5",
-             "API_RETRIES": "2", "RAW_DIR": "data/raw"}
-    )
-    stages = build_stages(specs)
-    assert [stage.name for stage in stages] == ["api_source", "jsonl_writer"]
-    assert all(isinstance(stage, BaseStage) for stage in stages)
-    assert stages[0].url == "http://test/components"
-    assert stages[0].retries == 2
+ENV = {
+    "API_URL": "http://test/components",
+    "SCRAPE_URL": "http://test/components.html",
+    "API_TIMEOUT_SECONDS": "5",
+    "API_RETRIES": "2",
+    "RAW_DIR": "data/raw",
+    "PROCESSED_DIR": "data/processed",
+}
+
+
+def test_the_shipped_stage2_config_builds_two_sources_and_four_stages():
+    config = load_pipeline_config(env=ENV)
+    sources = build_stages(config["sources"])
+    stages = build_stages(config["stages"])
+    assert [source.name for source in sources] == ["api_source", "scrape_source"]
+    assert [stage.name for stage in stages] == ["jsonl_writer", "normalize", "clean", "jsonl_writer"]
+    assert all(isinstance(stage, BaseStage) for stage in sources + stages)
+    assert sources[0].url == "http://test/components"
+    assert sources[1].url == "http://test/components.html"
+
+
+def test_the_stage1_config_still_builds():
+    from pipeline.config import ROOT
+    config = load_pipeline_config(ROOT / "config" / "pipeline_stage1.json", env=ENV)
+    assert [source.name for source in build_stages(config["sources"])] == ["api_source"]
+    assert [stage.name for stage in build_stages(config["stages"])] == ["jsonl_writer"]
 
 
 def test_unknown_class_is_reported():
@@ -81,6 +98,28 @@ def test_runner_passes_output_to_the_next_stage():
             return data + 1
 
     assert run_stages([Double(), PlusOne()], 5) == 11
+
+
+def test_runner_joins_every_source_then_runs_the_stages():
+    class SourceA(BaseStage):
+        name = "source_a"
+
+        def run(self, data):
+            return ["a1", "a2"]
+
+    class SourceB(BaseStage):
+        name = "source_b"
+
+        def run(self, data):
+            return ["b1"]
+
+    class Collect(BaseStage):
+        name = "collect"
+
+        def run(self, data):
+            return sorted(data)
+
+    assert run_pipeline([SourceA(), SourceB()], [Collect()]) == ["a1", "a2", "b1"]
 
 
 def test_dotenv_never_overrides_a_real_variable(tmp_path, monkeypatch):

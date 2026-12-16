@@ -1,0 +1,145 @@
+"""One schema for every source.
+
+Each source brings its own column names and its own messy values. This module
+turns both of them into the same six fields, so every stage after it stops
+caring where a record came from.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Optional
+
+#: The canonical shape of one component record.
+CANONICAL_FIELDS = (
+    "part_number",
+    "manufacturer",
+    "category",
+    "lifecycle",
+    "price_usd",
+    "source",
+)
+
+#: Where each source keeps each canonical field.
+FIELD_MAPS = {
+    "api": {
+        "part_number": "part_number",
+        "manufacturer": "manufacturer",
+        "category": "category",
+        "lifecycle": "lifecycle",
+        "price_usd": "price_usd",
+    },
+    "scrape": {
+        "part_number": "Part No.",
+        "manufacturer": "Mfr",
+        "category": "Type",
+        "lifecycle": "Status",
+        "price_usd": "Price (USD)",
+    },
+}
+
+#: The lifecycle values the warehouse is allowed to contain.
+KNOWN_LIFECYCLES = ("Active", "NRND", "Obsolete", "Unknown")
+
+LIFECYCLE_MAP = {
+    "active": "Active",
+    "in production": "Active",
+    "nrnd": "NRND",
+    "not recommended for new designs": "NRND",
+    "obsolete": "Obsolete",
+    "eol": "Obsolete",
+    "end of life": "Obsolete",
+    "discontinued": "Obsolete",
+}
+
+MANUFACTURER_ALIASES = {
+    "ti": "TI",
+    "texas instruments": "TI",
+    "st": "STMicro",
+    "stmicroelectronics": "STMicro",
+    "analog devices inc.": "Analog Devices",
+    "analog devices": "Analog Devices",
+}
+
+CATEGORY_MAP = {
+    "op-amp": "Op-Amp",
+    "op amp": "Op-Amp",
+    "opamp": "Op-Amp",
+    "mosfet": "MOSFET",
+    "microcontroller": "Microcontroller",
+    "capacitor": "Capacitor",
+    "resistor": "Resistor",
+    "voltage regulator": "Voltage Regulator",
+}
+
+_NUMBER = re.compile(r"[^0-9.,-]")
+
+
+class SchemaError(Exception):
+    """A record cannot be turned into the canonical shape."""
+
+
+def clean_text(value: Any) -> str:
+    """Collapse spaces and drop the padding that HTML and CSV love to add."""
+    if value is None:
+        return ""
+    return " ".join(str(value).split())
+
+
+def parse_price(value: Any) -> Optional[float]:
+    """'$1.20' -> 1.2, 'USD 3.50' -> 3.5, 'Call for price' -> None, -5 -> None."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value) if value > 0 else None
+    text = clean_text(value).replace(",", "")
+    digits = _NUMBER.sub("", text)
+    if not digits or digits in {"-", ".", "-."}:
+        return None
+    try:
+        number = float(digits)
+    except ValueError:
+        return None
+    return number if number > 0 else None
+
+
+def normalize_lifecycle(value: Any) -> str:
+    """Map the synonyms we know; leave anything else for the cleaning stage to judge."""
+    text = clean_text(value)
+    if not text:
+        return "Unknown"
+    return LIFECYCLE_MAP.get(text.lower(), text)
+
+
+def normalize_manufacturer(value: Any) -> str:
+    text = clean_text(value)
+    if not text:
+        return "Unknown"
+    return MANUFACTURER_ALIASES.get(text.lower(), text)
+
+
+def normalize_category(value: Any) -> str:
+    text = clean_text(value)
+    if not text:
+        return "Unknown"
+    return CATEGORY_MAP.get(text.lower(), text.title())
+
+
+def normalize_record(raw: dict, source: str) -> dict:
+    """Map one raw record from `source` into the canonical shape."""
+    if source not in FIELD_MAPS:
+        raise SchemaError("no field map for source %r (known: %s)"
+                          % (source, ", ".join(sorted(FIELD_MAPS))))
+    mapping = FIELD_MAPS[source]
+    part_number = clean_text(raw.get(mapping["part_number"])).upper()
+    if not part_number:
+        raise SchemaError("record from %s has no part number: %r" % (source, raw))
+    return {
+        "part_number": part_number,
+        "manufacturer": normalize_manufacturer(raw.get(mapping["manufacturer"])),
+        "category": normalize_category(raw.get(mapping["category"])),
+        "lifecycle": normalize_lifecycle(raw.get(mapping["lifecycle"])),
+        "price_usd": parse_price(raw.get(mapping["price_usd"])),
+        "source": source,
+    }

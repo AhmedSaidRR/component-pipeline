@@ -1,117 +1,99 @@
-# component-pipeline - المرحلة 1 من 8
+# component-pipeline
 
-مشروع تعليمي: pipeline لداتا قطع إلكترونية (part number, manufacturer, category, lifecycle, price).
-الهدف النهائي: مصدرين (REST API + scraping) → Kafka → طبقة raw بـ Parquet → تنضيف بـ Pandas و PySpark جوه Airflow → خطوة تصنيف بـ LLM على Bedrock → Postgres (star schema) → واجهة FastAPI.
-كل مرحلة عبارة عن class بتورث من `BaseStage`.
+A small data-engineering project built stage by stage around electronic-component data: part number, manufacturer, category, lifecycle and price. Two sources are ingested, mapped into one schema, cleaned with measured quality checks, and written as layered data files.
 
-**الوضع الحالي: المرحلة 1 بس.** مفيش Kafka ولا Spark ولا Airflow ولا AWS ولا Bedrock لسه. الداتا هنا من API مزيف محلي (200 قطعة وهمية) عشان المشروع يشتغل من غير إنترنت ومن غير مفاتيح.
+Every pipeline step is a class that inherits from an abstract `BaseStage`, and the pipeline itself is described in a config file.
 
-## المتطلبات
+## Pipeline
 
-- ويندوز + Python 3.9 أو أحدث (يفضَّل 3.11+). للتأكد: `python --version`
-- إنترنت مرة واحدة لتحميل مكتبتين (requests و pytest)
-
-## التشغيل - خطوة بخطوة (PowerShell)
-
-1. افتح فولدر المشروع:
-
-```powershell
-cd C:\dev\component-pipeline
+```
+api_source (JSON API) ---+
+                         +--> raw JSONL -> normalize -> clean (3 quality checks) -> clean JSONL
+scrape_source (HTML) ----+
 ```
 
-2. اعمل بيئة افتراضية (venv):
+- `BaseStage` subclasses implement `run()` and inherit `execute()`, which adds logging, timing and error handling around it.
+- `config/pipeline.json` lists the sources and the stages, so adding or removing a step is a config edit, not a code change.
+- The raw layer keeps each row exactly as the source returned it (tagged with `_source`), so cleaning can be re-run without hitting the sources again.
+
+## Stack
+
+Python 3.9+ · requests · BeautifulSoup4 · pandas · pytest · JSON Lines
+
+Planned: PySpark, Kafka, Airflow, Postgres, FastAPI, Amazon Bedrock.
+
+## Status
+
+| Stage | Scope | Status |
+| --- | --- | --- |
+| 1 | Project skeleton, `BaseStage` / `BaseSource`, JSON API source, raw JSONL layer | Done |
+| 2 | Second source (HTML scraping), one schema for both sources, pandas cleaning with three quality checks and a JSON quality report | Done |
+| 3 | PySpark cleaning over the same raw layer | Planned |
+| 4 | Kafka between the sources and the processing layer | Planned |
+| 5 | Airflow orchestration | Planned |
+| 6 | LLM classification step (Bedrock) | Planned |
+| 7 | Postgres star schema | Planned |
+| 8 | FastAPI interface | Planned |
+
+Stages 1 and 2 run end to end. A run reads 200 records from the JSON API and 80 rows from the HTML page, writes 280 raw rows, then cleaning removes 20 duplicates, fills 22 missing prices and flags 13 unsupported lifecycle values, leaving 260 clean rows. The counts are written to `data/processed/quality_report.json` on every run.
+
+## How to run
+
+The data comes from a local mock service (one JSON endpoint and one HTML page), so no API key or network access is needed after installation.
+
+Windows (PowerShell), from the project folder:
 
 ```powershell
 python -m venv .venv
-```
-
-3. نزّل المكتبات. من غير تفعيل، وده بيتفادى مشكلة سياسة السكربتات في ويندوز:
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
-
-4. اعمل ملف الإعدادات:
-
-```powershell
 Copy-Item .env.example .env
-```
 
-5. **نافذة أولى**: شغّل الـ API المزيف وسيبها مفتوحة:
-
-```powershell
+# window 1: mock service, keep it running
 .\.venv\Scripts\python.exe scripts\mock_api.py
+
+# window 2: the pipeline
+.\.venv\Scripts\python.exe run_pipeline.py
 ```
 
-المفروض يطبع:
+macOS / Linux, from the project folder:
 
-```
-mock API ready: http://127.0.0.1:8000/components  (200 records)
-press Ctrl+C to stop
-```
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
 
-6. **نافذة تانية** في نفس الفولدر: شغّل المرحلة:
-
-```powershell
-.\.venv\Scripts\python.exe run_stage1.py
-```
-
-المفروض تشوف في الآخر:
-
-```
-pipeline: api_source -> jsonl_writer
-source  : http://127.0.0.1:8000/components
-saved to: C:\dev\component-pipeline\data\raw\components_api_20261217T001530Z.jsonl
+python scripts/mock_api.py      # window 1
+python run_pipeline.py          # window 2
 ```
 
-7. الاختبارات (بتشتغل من غير نت ومن غير الـ API):
+Tests run offline and need no server:
 
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q
+```bash
+python -m pytest -q      # 65 passed
 ```
 
-المفروض: `21 passed`
+To run the first source only:
 
-لو `python` مش موجود في الطرفية، استخدم `py -3` مكانه في كل الأوامر.
+```bash
+python run_pipeline.py --config config/pipeline_stage1.json
+```
 
-## اللي بيحصل جوه
+## Layout
 
-| الملف | دوره |
+| Path | Purpose |
 | --- | --- |
-| `src/pipeline/base.py` | `BaseStage` و `BaseSource` و `StageError` - الـ blueprint اللي كل stage بيورث منه |
-| `src/pipeline/sources/api_source.py` | المصدر الأول: `requests` + timeout + retry + فلترة الحقول الناقصة |
-| `src/pipeline/storage.py` | `JsonlWriter`: يكتب الـ records في ملف JSONL |
-| `src/pipeline/config.py` | يقرأ `.env` و `config/pipeline.json` ويبني الـ stages |
-| `src/pipeline/runner.py` | يشغّل الـ stages بالترتيب ويطبع النتيجة |
-| `config/pipeline.json` | قائمة الـ stages - إضافة stage جديد = تعديل الملف ده، مش الكود |
-| `run_stage1.py` | نقطة التشغيل |
-| `scripts/mock_api.py` | API مزيف محلي بـ 200 قطعة |
-| `tests/` | 21 اختبار أوفلاين |
-| `docs/stage1-explained-ar.md` | شرح كل مفهوم بالعربي |
+| `src/pipeline/base.py` | `BaseStage`, `BaseSource`, `StageError` |
+| `src/pipeline/schema.py` | canonical fields, per-source field maps, value normalization |
+| `src/pipeline/sources/` | JSON API source and HTML scraping source |
+| `src/pipeline/normalize.py` | both sources into one schema |
+| `src/pipeline/clean.py` | pandas cleaning and the three quality checks |
+| `src/pipeline/storage.py` | JSON Lines writer |
+| `src/pipeline/config.py`, `runner.py` | settings, stage builder, run loop |
+| `config/pipeline.json` | sources and stages of the current pipeline |
+| `scripts/mock_api.py` | local mock service (JSON and HTML) |
+| `tests/` | 65 offline tests |
 
-## سؤالين هيجيوا في دماغك
+## Data
 
-- **ليه 200 record والواحد منهم سعره `null`؟** لأن المصدر بيتأكد إن الحقل موجود مش إن قيمته صح. التنضيف ده شغل المرحلة 2.
-- **عايز أشوف الداتا؟**
-
-```powershell
-Get-Content .\data\raw\components_api_*.jsonl -TotalCount 3
-```
-
-## git - انت اللي تعمله
-
-```powershell
-git init
-git add .
-git commit -m "stage 1: BaseStage blueprint, API source, config-driven pipeline"
-git branch -M main
-git remote add origin https://github.com/AhmedSaidRR/component-pipeline.git
-git push -u origin main
-```
-
-ملف `.env` ومخرجات `data/raw` متجاهلين في `.gitignore`، فمش هيترفعوا.
-
-## اللي جاي
-
-المرحلة 2: مصدر تاني (scraping بـ BeautifulSoup) + schema موحّد للمصدرين + تنضيف بـ Pandas وتلات quality checks.
+All data is synthetic and generated locally by `scripts/mock_api.py`. No real vendor site or API is used. Pointing a source at a real endpoint means changing the URL in `.env` and adding a field map entry.
