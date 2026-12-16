@@ -1,0 +1,94 @@
+"""Tests for the config file, the stage builder and the runner."""
+import json
+import os
+
+import pytest
+
+from pipeline.base import BaseStage
+from pipeline.config import (
+    ConfigError,
+    build_stages,
+    load_dotenv,
+    load_pipeline_config,
+)
+from pipeline.runner import run_stages
+
+
+def write_config(tmp_path, payload):
+    path = tmp_path / "pipeline.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
+
+def test_env_placeholders_are_replaced(tmp_path):
+    path = write_config(
+        tmp_path,
+        {"stages": [{"class": "pipeline.storage:JsonlWriter",
+                     "params": {"directory": "${RAW_DIR}", "prefix": "x"}}]},
+    )
+    specs = load_pipeline_config(path, env={"RAW_DIR": "/tmp/out"})
+    assert specs[0]["params"]["directory"] == "/tmp/out"
+
+
+def test_missing_env_variable_is_reported(tmp_path):
+    path = write_config(
+        tmp_path,
+        {"stages": [{"class": "pipeline.storage:JsonlWriter", "params": {"directory": "${NOPE}"}}]},
+    )
+    with pytest.raises(ConfigError, match="NOPE"):
+        load_pipeline_config(path, env={})
+
+
+def test_config_without_stages_is_rejected(tmp_path):
+    path = write_config(tmp_path, {"stages": []})
+    with pytest.raises(ConfigError):
+        load_pipeline_config(path, env={})
+
+
+def test_the_shipped_config_builds_the_two_stages():
+    specs = load_pipeline_config(
+        env={"API_URL": "http://test/components", "API_TIMEOUT_SECONDS": "5",
+             "API_RETRIES": "2", "RAW_DIR": "data/raw"}
+    )
+    stages = build_stages(specs)
+    assert [stage.name for stage in stages] == ["api_source", "jsonl_writer"]
+    assert all(isinstance(stage, BaseStage) for stage in stages)
+    assert stages[0].url == "http://test/components"
+    assert stages[0].retries == 2
+
+
+def test_unknown_class_is_reported():
+    with pytest.raises(ConfigError):
+        build_stages([{"class": "pipeline.nowhere:Nope"}])
+
+
+def test_a_class_that_is_not_a_stage_is_rejected():
+    with pytest.raises(ConfigError, match="BaseStage"):
+        build_stages([{"class": "pipeline.config:Settings"}])
+
+
+def test_runner_passes_output_to_the_next_stage():
+    class Double(BaseStage):
+        name = "double"
+
+        def run(self, data):
+            return data * 2
+
+    class PlusOne(BaseStage):
+        name = "plus_one"
+
+        def run(self, data):
+            return data + 1
+
+    assert run_stages([Double(), PlusOne()], 5) == 11
+
+
+def test_dotenv_never_overrides_a_real_variable(tmp_path, monkeypatch):
+    env_file = tmp_path / ".env"
+    env_file.write_text("API_URL=http://from-file\n# a comment\nEMPTY=\n", encoding="utf-8")
+    monkeypatch.setenv("API_URL", "http://from-env")
+    monkeypatch.delenv("EMPTY", raising=False)
+    values = load_dotenv(env_file)
+    assert values["API_URL"] == "http://from-file"
+    assert os.environ["API_URL"] == "http://from-env"
+    assert os.environ["EMPTY"] == ""

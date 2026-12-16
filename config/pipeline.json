@@ -1,0 +1,21 @@
+{
+  "pipeline": "stage1_components_api",
+  "description": "Stage 1: read components from the REST API and save the raw JSONL layer.",
+  "stages": [
+    {
+      "class": "pipeline.sources.api_source:ApiSource",
+      "params": {
+        "url": "${API_URL}",
+        "timeout": "${API_TIMEOUT_SECONDS}",
+        "retries": "${API_RETRIES}"
+      }
+    },
+    {
+      "class": "pipeline.storage:JsonlWriter",
+      "params": {
+        "directory": "${RAW_DIR}",
+        "prefix": "components_api"
+      }
+    }
+  ]
+}
