@@ -10,3 +10,8 @@ data/raw/*.jsonl
 data/processed/*.jsonl
 data/processed/quality_report.json
 *.log
+# Spark leftovers (session warehouse, derby logs)
+spark-warehouse/
+metastore_db/
+derby.log
+data/.spark-warehouse/

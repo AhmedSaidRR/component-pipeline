@@ -56,8 +56,9 @@ ENV = {
 }
 
 
-def test_the_shipped_stage2_config_builds_two_sources_and_four_stages():
-    config = load_pipeline_config(env=ENV)
+def test_the_stage2_config_builds_two_sources_and_four_stages():
+    from pipeline.config import ROOT
+    config = load_pipeline_config(ROOT / "config" / "pipeline_stage2.json", env=ENV)
     sources = build_stages(config["sources"])
     stages = build_stages(config["stages"])
     assert [source.name for source in sources] == ["api_source", "scrape_source"]

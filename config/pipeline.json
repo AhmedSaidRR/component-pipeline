@@ -1,6 +1,6 @@
 {
-  "pipeline": "stage2_api_plus_scrape",
-  "description": "Two sources -> raw layer -> one schema -> Pandas cleaning -> clean layer.",
+  "pipeline": "stage3_spark",
+  "description": "Two sources -> raw layer -> PySpark (one schema, cleaning, three quality checks) -> clean layer.",
   "sources": [
     {
       "class": "pipeline.sources.api_source:ApiSource",
@@ -29,20 +29,19 @@
       }
     },
     {
-      "class": "pipeline.normalize:NormalizeStage",
-      "params": {}
-    },
-    {
-      "class": "pipeline.clean:CleanStage",
+      "class": "pipeline.spark_clean:SparkCleanStage",
       "params": {
-        "report_path": "${PROCESSED_DIR}/quality_report.json"
+        "report_path": "${PROCESSED_DIR}/quality_report_spark.json",
+        "master": "local[2]",
+        "driver_memory": "1g",
+        "shuffle_partitions": 2
       }
     },
     {
       "class": "pipeline.storage:JsonlWriter",
       "params": {
         "directory": "${PROCESSED_DIR}",
-        "prefix": "components_clean"
+        "prefix": "components_clean_spark"
       }
     }
   ]

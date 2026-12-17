@@ -1,0 +1,11 @@
+{
+  "rows_in": 280,
+  "duplicates_removed": 20,
+  "price_imputed": 22,
+  "lifecycle_unknown": 13,
+  "rows_out": 260,
+  "by_source": {
+    "api": 200,
+    "scrape": 60
+  }
+}

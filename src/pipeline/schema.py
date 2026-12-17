@@ -7,6 +7,7 @@ caring where a record came from.
 from __future__ import annotations
 
 import re
+from decimal import ROUND_HALF_EVEN, Decimal
 from typing import Any, Optional
 
 #: The canonical shape of one component record.
@@ -72,6 +73,26 @@ CATEGORY_MAP = {
 }
 
 _NUMBER = re.compile(r"[^0-9.,-]")
+
+
+_CENTS = Decimal("0.01")
+
+
+def round_price(value: Any) -> Optional[float]:
+    """Round a price to 2 decimals with the same rule pandas uses (half to even).
+
+    Rounding looks trivial until two engines disagree: 11.745 is stored as
+    11.745000000000001, Python's round() turns that into 11.75, and pandas turns it
+    into 11.74. Cleaning the float noise first and then rounding half to even keeps
+    the Pandas stage and the Spark stage on the same cent.
+    """
+    if value is None:
+        return None
+    number = float(value)
+    if number != number:  # NaN
+        return None
+    cleaned = round(number, 10)
+    return float(Decimal(repr(cleaned)).quantize(_CENTS, rounding=ROUND_HALF_EVEN))
 
 
 class SchemaError(Exception):

@@ -7,6 +7,7 @@ from pipeline.schema import (
     normalize_lifecycle,
     normalize_record,
     parse_price,
+    round_price,
 )
 
 
@@ -80,3 +81,15 @@ def test_record_without_a_part_number_is_rejected():
 def test_unknown_source_is_rejected():
     with pytest.raises(SchemaError, match="field map"):
         normalize_record({"part_number": "A1"}, "carrier-pigeon")
+
+
+@pytest.mark.parametrize("raw,expected", [
+    (11.745000000000001, 11.74),   # the float noise pandas also ignores
+    (11.745, 11.74),
+    (12.345, 12.34),               # Python's round() would say 12.35
+    (0.125, 0.12),
+    (18.25, 18.25),
+    (None, None),
+])
+def test_round_price_matches_the_pandas_rule(raw, expected):
+    assert round_price(raw) == expected
