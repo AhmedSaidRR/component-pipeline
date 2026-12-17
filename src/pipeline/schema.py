@@ -2,7 +2,8 @@
 
 Each source brings its own column names and its own messy values. This module
 turns both of them into the same six fields, so every stage after it stops
-caring where a record came from.
+caring where a record came from. The JSON API, the HTML page and the Oracle
+supplier table all end up in the same six columns.
 """
 from __future__ import annotations
 
@@ -35,6 +36,14 @@ FIELD_MAPS = {
         "category": "Type",
         "lifecycle": "Status",
         "price_usd": "Price (USD)",
+    },
+    # Oracle hands back the column names in upper case, exactly as the table has them.
+    "oracle": {
+        "part_number": "PART_NUMBER",
+        "manufacturer": "MANUFACTURER",
+        "category": "CATEGORY",
+        "lifecycle": "LIFECYCLE",
+        "price_usd": "UNIT_PRICE",
     },
 }
 

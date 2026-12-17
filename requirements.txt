@@ -4,3 +4,4 @@ beautifulsoup4>=4.12
 pandas>=2.0
 pyspark>=4.0,<5
 pyarrow>=15
+oracledb>=2.0

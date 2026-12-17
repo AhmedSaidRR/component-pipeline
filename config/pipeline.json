@@ -1,6 +1,6 @@
 {
-  "pipeline": "stage3_spark",
-  "description": "Two sources -> raw layer -> PySpark (one schema, cleaning, three quality checks) -> clean layer.",
+  "pipeline": "stage4_oracle",
+  "description": "Three sources (JSON API, HTML page, Oracle supplier table) -> raw layer -> PySpark (one schema, cleaning, three quality checks) -> clean layer.",
   "sources": [
     {
       "class": "pipeline.sources.api_source:ApiSource",
@@ -16,6 +16,14 @@
         "url": "${SCRAPE_URL}",
         "timeout": "${API_TIMEOUT_SECONDS}",
         "retries": "${API_RETRIES}"
+      }
+    },
+    {
+      "class": "pipeline.sources.oracle_source:OracleSource",
+      "params": {
+        "user": "${ORACLE_USER}",
+        "password": "${ORACLE_PASSWORD}",
+        "dsn": "${ORACLE_DSN}"
       }
     }
   ],

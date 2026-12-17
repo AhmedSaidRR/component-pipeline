@@ -1,11 +1,12 @@
 {
-  "rows_in": 280,
-  "duplicates_removed": 20,
-  "price_imputed": 22,
-  "lifecycle_unknown": 13,
-  "rows_out": 260,
+  "rows_in": 400,
+  "duplicates_removed": 65,
+  "price_imputed": 30,
+  "lifecycle_unknown": 22,
+  "rows_out": 335,
   "by_source": {
-    "api": 200,
+    "oracle": 76,
+    "api": 199,
     "scrape": 60
   }
 }

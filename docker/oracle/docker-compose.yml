@@ -1,0 +1,26 @@
+# Oracle Database 23ai Free, for the supplier table.
+#
+#   cd docker/oracle
+#   docker compose up -d
+#   docker compose logs -f oracle      # wait for: DATABASE IS READY TO USE!
+#
+# The first start pulls about 1.5 GB and takes 2 to 5 minutes. The scripts in
+# ./init run once, on the first start with an empty data volume, and they create
+# the PIPELINE user and the SUPPLIER_PARTS table.
+# Changed the seed data?  docker compose down -v   then   docker compose up -d
+services:
+  oracle:
+    image: container-registry.oracle.com/database/free:latest
+    container_name: component-oracle
+    ports:
+      - "1521:1521"
+    environment:
+      ORACLE_PWD: "${ORACLE_PWD:-Oracle123456}"
+    shm_size: 1g
+    volumes:
+      - oracle-data:/opt/oracle/oradata
+      - ./init:/container-entrypoint-initdb.d:ro
+    restart: unless-stopped
+
+volumes:
+  oracle-data:

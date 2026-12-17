@@ -56,6 +56,9 @@ class Settings:
     api_retries: int
     raw_dir: Path
     processed_dir: Path
+    oracle_user: str
+    oracle_password: str
+    oracle_dsn: str
 
 
 def _absolute(path_text: str) -> Path:
@@ -72,14 +75,23 @@ def load_settings() -> Settings:
     retries = os.getenv("API_RETRIES", "3")
     raw_dir = _absolute(os.getenv("RAW_DIR", "data/raw"))
     processed_dir = _absolute(os.getenv("PROCESSED_DIR", "data/processed"))
+    # These defaults match docker/oracle/docker-compose.yml, so a fresh clone runs
+    # against the local container without editing anything. A .env value wins.
+    oracle_user = os.getenv("ORACLE_USER", "pipeline")
+    oracle_password = os.getenv("ORACLE_PASSWORD", "Supplier#2026")
+    oracle_dsn = os.getenv("ORACLE_DSN", "127.0.0.1:1521/FREEPDB1")
     os.environ.setdefault("API_URL", api_url)
     os.environ.setdefault("SCRAPE_URL", scrape_url)
     os.environ.setdefault("API_TIMEOUT_SECONDS", timeout)
     os.environ.setdefault("API_RETRIES", retries)
+    os.environ.setdefault("ORACLE_USER", oracle_user)
+    os.environ.setdefault("ORACLE_PASSWORD", oracle_password)
+    os.environ.setdefault("ORACLE_DSN", oracle_dsn)
     # always absolute, so the config works from any working directory
     os.environ["RAW_DIR"] = str(raw_dir)
     os.environ["PROCESSED_DIR"] = str(processed_dir)
-    return Settings(api_url, scrape_url, float(timeout), int(retries), raw_dir, processed_dir)
+    return Settings(api_url, scrape_url, float(timeout), int(retries), raw_dir,
+                    processed_dir, oracle_user, oracle_password, oracle_dsn)
 
 
 def _substitute(value: Any, env: dict) -> Any:

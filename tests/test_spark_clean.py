@@ -108,6 +108,9 @@ def test_the_shipped_config_builds_the_spark_stage():
         "API_RETRIES": "2",
         "RAW_DIR": "data/raw",
         "PROCESSED_DIR": "data/processed",
+        "ORACLE_USER": "pipeline",
+        "ORACLE_PASSWORD": "Supplier#2026",
+        "ORACLE_DSN": "127.0.0.1:1521/FREEPDB1",
     }
     stages = build_stages(load_pipeline_config(env=env)["stages"])
     assert [stage.name for stage in stages] == ["jsonl_writer", "spark_clean", "jsonl_writer"]

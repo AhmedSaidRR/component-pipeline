@@ -1,0 +1,57 @@
+{
+  "pipeline": "stage4_oracle_pandas",
+  "description": "The same three sources as pipeline.json, cleaned with Pandas instead of Spark, so the two engines can be compared on identical input.",
+  "sources": [
+    {
+      "class": "pipeline.sources.api_source:ApiSource",
+      "params": {
+        "url": "${API_URL}",
+        "timeout": "${API_TIMEOUT_SECONDS}",
+        "retries": "${API_RETRIES}"
+      }
+    },
+    {
+      "class": "pipeline.sources.scrape_source:ScrapeSource",
+      "params": {
+        "url": "${SCRAPE_URL}",
+        "timeout": "${API_TIMEOUT_SECONDS}",
+        "retries": "${API_RETRIES}"
+      }
+    },
+    {
+      "class": "pipeline.sources.oracle_source:OracleSource",
+      "params": {
+        "user": "${ORACLE_USER}",
+        "password": "${ORACLE_PASSWORD}",
+        "dsn": "${ORACLE_DSN}"
+      }
+    }
+  ],
+  "stages": [
+    {
+      "class": "pipeline.storage:JsonlWriter",
+      "params": {
+        "directory": "${RAW_DIR}",
+        "prefix": "components_raw",
+        "passthrough": true
+      }
+    },
+    {
+      "class": "pipeline.normalize:NormalizeStage",
+      "params": {}
+    },
+    {
+      "class": "pipeline.clean:CleanStage",
+      "params": {
+        "report_path": "${PROCESSED_DIR}/quality_report.json"
+      }
+    },
+    {
+      "class": "pipeline.storage:JsonlWriter",
+      "params": {
+        "directory": "${PROCESSED_DIR}",
+        "prefix": "components_clean"
+      }
+    }
+  ]
+}

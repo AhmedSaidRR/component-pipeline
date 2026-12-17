@@ -132,3 +132,37 @@ def test_dotenv_never_overrides_a_real_variable(tmp_path, monkeypatch):
     assert values["API_URL"] == "http://from-file"
     assert os.environ["API_URL"] == "http://from-env"
     assert os.environ["EMPTY"] == ""
+
+
+ORACLE_ENV = dict(ENV, ORACLE_USER="pipeline", ORACLE_PASSWORD="Supplier#2026",
+                  ORACLE_DSN="127.0.0.1:1521/FREEPDB1")
+
+
+def test_the_stage4_config_adds_the_oracle_source():
+    from pipeline.config import ROOT
+    config = load_pipeline_config(ROOT / "config" / "pipeline.json", env=ORACLE_ENV)
+    sources = build_stages(config["sources"])
+    assert [source.name for source in sources] == ["api_source", "scrape_source", "oracle_source"]
+    assert sources[2].dsn == "127.0.0.1:1521/FREEPDB1"
+    assert "SUPPLIER_PARTS" in sources[2].query
+    assert [stage.name for stage in build_stages(config["stages"])] == [
+        "jsonl_writer", "spark_clean", "jsonl_writer"]
+
+
+def test_the_stage3_config_still_runs_the_two_http_sources():
+    from pipeline.config import ROOT
+    config = load_pipeline_config(ROOT / "config" / "pipeline_stage3.json", env=ORACLE_ENV)
+    assert [source.name for source in build_stages(config["sources"])] == [
+        "api_source", "scrape_source"]
+    assert [stage.name for stage in build_stages(config["stages"])] == [
+        "jsonl_writer", "spark_clean", "jsonl_writer"]
+
+
+def test_the_stage4_pandas_config_uses_the_same_sources_as_the_spark_one():
+    from pipeline.config import ROOT
+    spark = load_pipeline_config(ROOT / "config" / "pipeline.json", env=ORACLE_ENV)
+    pandas = load_pipeline_config(ROOT / "config" / "pipeline_stage4_pandas.json", env=ORACLE_ENV)
+    assert ([spec["class"] for spec in spark["sources"]]
+            == [spec["class"] for spec in pandas["sources"]])
+    assert [stage.name for stage in build_stages(pandas["stages"])] == [
+        "jsonl_writer", "normalize", "clean", "jsonl_writer"]
