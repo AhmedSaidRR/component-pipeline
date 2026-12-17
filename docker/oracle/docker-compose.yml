@@ -4,10 +4,13 @@
 #   docker compose up -d
 #   docker compose logs -f oracle      # wait for: DATABASE IS READY TO USE!
 #
-# The first start pulls about 1.5 GB and takes 2 to 5 minutes. The scripts in
-# ./init run once, on the first start with an empty data volume, and they create
-# the PIPELINE user and the SUPPLIER_PARTS table.
-# Changed the seed data?  docker compose down -v   then   docker compose up -d
+# The first start pulls about 1.5 GB and takes 2 to 5 minutes.
+#
+# The database is created and filled by the pipeline, not by the image:
+#   python scripts\seed_oracle.py     (scripts\check_oracle.py also repairs it)
+# The Free image ships a pre-built database, so scripts mounted under
+# /container-entrypoint-initdb.d/setup never run; only .../startup does, on every
+# start. Seeding from the host is idempotent and testable, so that is the way in.
 services:
   oracle:
     image: container-registry.oracle.com/database/free:latest
@@ -19,7 +22,6 @@ services:
     shm_size: 1g
     volumes:
       - oracle-data:/opt/oracle/oradata
-      - ./init:/container-entrypoint-initdb.d:ro
     restart: unless-stopped
 
 volumes:

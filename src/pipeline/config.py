@@ -14,6 +14,7 @@ import json
 import os
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -59,6 +60,12 @@ class Settings:
     oracle_user: str
     oracle_password: str
     oracle_dsn: str
+    oracle_admin_user: str
+    oracle_admin_password: str
+    kafka_bootstrap: str
+    kafka_topic_prefix: str
+    kafka_group_id: str
+    pipeline_run_id: str
 
 
 def _absolute(path_text: str) -> Path:
@@ -80,6 +87,15 @@ def load_settings() -> Settings:
     oracle_user = os.getenv("ORACLE_USER", "pipeline")
     oracle_password = os.getenv("ORACLE_PASSWORD", "Supplier#2026")
     oracle_dsn = os.getenv("ORACLE_DSN", "127.0.0.1:1521/FREEPDB1")
+    oracle_admin_user = os.getenv("ORACLE_ADMIN_USER", "system")
+    oracle_admin_password = os.getenv("ORACLE_ADMIN_PASSWORD", "Oracle123456")
+    kafka_bootstrap = os.getenv("KAFKA_BOOTSTRAP", "127.0.0.1:9092")
+    kafka_topic_prefix = os.getenv("KAFKA_TOPIC_PREFIX", "components-raw")
+    kafka_group_id = os.getenv("KAFKA_GROUP_ID", "component-pipeline")
+    # One id per process, so every stage in this run shares one topic name and a
+    # second run never reads the first run's messages.
+    pipeline_run_id = os.getenv("PIPELINE_RUN_ID") or datetime.now(timezone.utc).strftime(
+        "%Y%m%dT%H%M%SZ")
     os.environ.setdefault("API_URL", api_url)
     os.environ.setdefault("SCRAPE_URL", scrape_url)
     os.environ.setdefault("API_TIMEOUT_SECONDS", timeout)
@@ -87,11 +103,19 @@ def load_settings() -> Settings:
     os.environ.setdefault("ORACLE_USER", oracle_user)
     os.environ.setdefault("ORACLE_PASSWORD", oracle_password)
     os.environ.setdefault("ORACLE_DSN", oracle_dsn)
+    os.environ.setdefault("ORACLE_ADMIN_USER", oracle_admin_user)
+    os.environ.setdefault("ORACLE_ADMIN_PASSWORD", oracle_admin_password)
+    os.environ.setdefault("KAFKA_BOOTSTRAP", kafka_bootstrap)
+    os.environ.setdefault("KAFKA_TOPIC_PREFIX", kafka_topic_prefix)
+    os.environ.setdefault("KAFKA_GROUP_ID", kafka_group_id)
+    os.environ["PIPELINE_RUN_ID"] = pipeline_run_id
     # always absolute, so the config works from any working directory
     os.environ["RAW_DIR"] = str(raw_dir)
     os.environ["PROCESSED_DIR"] = str(processed_dir)
     return Settings(api_url, scrape_url, float(timeout), int(retries), raw_dir,
-                    processed_dir, oracle_user, oracle_password, oracle_dsn)
+                    processed_dir, oracle_user, oracle_password, oracle_dsn,
+                    oracle_admin_user, oracle_admin_password, kafka_bootstrap,
+                    kafka_topic_prefix, kafka_group_id, pipeline_run_id)
 
 
 def _substitute(value: Any, env: dict) -> Any:

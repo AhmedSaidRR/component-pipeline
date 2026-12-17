@@ -1,0 +1,73 @@
+{
+  "pipeline": "stage5_kafka",
+  "description": "Three sources -> raw layer -> Kafka topic -> consumer -> PySpark cleaning -> clean layer. The broker sits between the sources and the processing stage.",
+  "sources": [
+    {
+      "class": "pipeline.sources.api_source:ApiSource",
+      "params": {
+        "url": "${API_URL}",
+        "timeout": "${API_TIMEOUT_SECONDS}",
+        "retries": "${API_RETRIES}"
+      }
+    },
+    {
+      "class": "pipeline.sources.scrape_source:ScrapeSource",
+      "params": {
+        "url": "${SCRAPE_URL}",
+        "timeout": "${API_TIMEOUT_SECONDS}",
+        "retries": "${API_RETRIES}"
+      }
+    },
+    {
+      "class": "pipeline.sources.oracle_source:OracleSource",
+      "params": {
+        "user": "${ORACLE_USER}",
+        "password": "${ORACLE_PASSWORD}",
+        "dsn": "${ORACLE_DSN}"
+      }
+    }
+  ],
+  "stages": [
+    {
+      "class": "pipeline.storage:JsonlWriter",
+      "params": {
+        "directory": "${RAW_DIR}",
+        "prefix": "components_raw",
+        "passthrough": true
+      }
+    },
+    {
+      "class": "pipeline.kafka_io:KafkaProducerStage",
+      "params": {
+        "bootstrap": "${KAFKA_BOOTSTRAP}",
+        "topic": "${KAFKA_TOPIC_PREFIX}-${PIPELINE_RUN_ID}"
+      }
+    },
+    {
+      "class": "pipeline.kafka_io:KafkaConsumerStage",
+      "params": {
+        "bootstrap": "${KAFKA_BOOTSTRAP}",
+        "topic": "${KAFKA_TOPIC_PREFIX}-${PIPELINE_RUN_ID}",
+        "group_id": "${KAFKA_GROUP_ID}-${PIPELINE_RUN_ID}",
+        "idle_timeout": 5,
+        "max_seconds": 180
+      }
+    },
+    {
+      "class": "pipeline.spark_clean:SparkCleanStage",
+      "params": {
+        "report_path": "${PROCESSED_DIR}/quality_report_spark.json",
+        "master": "local[2]",
+        "driver_memory": "1g",
+        "shuffle_partitions": 2
+      }
+    },
+    {
+      "class": "pipeline.storage:JsonlWriter",
+      "params": {
+        "directory": "${PROCESSED_DIR}",
+        "prefix": "components_clean_spark"
+      }
+    }
+  ]
+}
